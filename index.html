@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#d4a843" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Ranch" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Ranch Manager 2026</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #1a1208; }
+    body { font-family: Georgia, 'Times New Roman', serif; color: #f0e6cc; overscroll-behavior: none; }
+    #root { height: 100%; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: #1a1208; }
+    ::-webkit-scrollbar-thumb { background: #3d2f10; border-radius: 2px; }
+
+    /* Tap highlight */
+    * { -webkit-tap-highlight-color: transparent; }
+
+    /* Toast */
+    #toast {
+      position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+      background: #d4a843; color: #0d0a04; padding: 10px 20px; border-radius: 20px;
+      font-size: 13px; font-family: Georgia, serif; font-weight: bold; letter-spacing: 1px;
+      opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 9999;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+
+<script>
+// ─────────────────────────────────────────────────────────────────────────────
+// UTILITIES
+// ─────────────────────────────────────────────────────────────────────────────
+function showToast(msg, ms = 2500) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), ms);
+}
+
+function toCSV(rows, headers) {
+  const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  return [headers.join(","), ...rows.map(r => headers.map(h => esc(r[h])).join(","))].join("\n");
+}
+function downloadCSV(content, filename) {
+  const blob = new Blob([content], { type: "text/csv" });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement("a");
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DEFAULT DATA  (from Calving Dates 2026 spreadsheet)
+// ─────────────────────────────────────────────────────────────────────────────
+const DEFAULT_CALVES = [
+  { id:"P001", tag:"P001", sex:"heifer", dam:"6125L", birthDate:"2026-01-04", status:"alive", notes:"White spot forehead" },
+  { id:"P002", tag:"P002", sex:"heifer", dam:"3197M", birthDate:"2026-01-04", status:"alive", notes:"White face markings like Smores" },
+  { id:"P003", tag:"P003", sex:"bull",   dam:"010M",  birthDate:"2026-01-06", status:"alive", notes:"All black" },
+  { id:"P004", tag:"P004", sex:"heifer", dam:"009M",  birthDate:"2026-01-06", status:"alive", notes:"White both sides of face" },
+  { id:"P005", tag:"P005", sex:"bull",   dam:"3200M", birthDate:"2026-01-13", status:"alive", notes:"White face black eyes — had to be pulled" },
+  { id:"P006", tag:"P006", sex:"bull",   dam:"6123L", birthDate:"2026-01-14", status:"alive", notes:"All black" },
+  { id:"P007", tag:"P007", sex:"heifer", dam:"6126L", birthDate:"2026-01-16", status:"alive", notes:"All black" },
+  { id:"P008", tag:"P008", sex:"heifer", dam:"6121L", birthDate:"2026-01-18", status:"alive", notes:"White markings on face" },
+  { id:"P009", tag:"P009", sex:"bull",   dam:"013M",  birthDate:"2026-01-20", status:"alive", notes:"All brown" },
+  { id:"P010", tag:"P010", sex:"heifer", dam:"6120L", birthDate:"2026-01-24", status:"alive", notes:"White on forehead" },
+  { id:"P011", tag:"P011", sex:"heifer", dam:"3198M", birthDate:"2026-01-28", status:"alive", notes:"White face like her mama" },
+  { id:"P000", tag:"P000", sex:"heifer", dam:"3196M", birthDate:"2026-01-26", status:"dead",  notes:"Dead calf" },
+  { id:"P012", tag:"P012", sex:"bull",   dam:"6130L", birthDate:"2026-01-30", status:"alive", notes:"All black" },
+  { id:"P013", tag:"P013", sex:"heifer", dam:"014M",  birthDate:"2026-03-14", status:"alive", notes:"All black" },
+  { id:"P014", tag:"P014", sex:"heifer", dam:"288M",  birthDate:"2026-03-18", status:"alive", notes:"Black with white" },
+  { id:"P015", tag:"P015", sex:"heifer", dam:"6129L", birthDate:"2026-03-20", status:"alive", notes:"Brown, tiny white spot on forehead" },
+  { id:"P016", tag:"P016", sex:"bull",   dam:"6122L", birthDate:"2026-03-30", status:"alive", notes:"Brown with white face markings" },
+  { id:"P017", tag:"P017", sex:"heifer", dam:"6128L", birthDate:"2026-04-07", status:"alive", notes:"All black" },
+  { id:"P018", tag:"P018", sex:"heifer", dam:"6127L", birthDate:"2026-04-15", status:"alive", notes:"Mostly black with white face" },
+];
+
+const DEFAULT_CATTLE = [
+  { id:"6120L", tag:"6120L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6121L", tag:"6121L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6122L", tag:"6122L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6123L", tag:"6123L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6125L", tag:"6125L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6126L", tag:"6126L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6127L", tag:"6127L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6128L", tag:"6128L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6129L", tag:"6129L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"6130L", tag:"6130L", type:"cow",    name:"", birthYear:2023, status:"active", breed:"Braford" },
+  { id:"23L6",  tag:"23L6",  type:"cow",    name:"", birthYear:2023, status:"dead",   breed:"Ultra-Black", notes:"Died 3/28/2026" },
+  { id:"009M",  tag:"009M",  type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"010M",  tag:"010M",  type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"013M",  tag:"013M",  type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"014M",  tag:"014M",  type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"288M",  tag:"288M",  type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"3196M", tag:"3196M", type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"3197M", tag:"3197M", type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"3198M", tag:"3198M", type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"3199M", tag:"3199M", type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford", notes:"Open — expected May 2026" },
+  { id:"3200M", tag:"3200M", type:"cow",    name:"", birthYear:2024, status:"active", breed:"Braford" },
+  { id:"M001",  tag:"M001",  type:"heifer", name:"", birthYear:2024, status:"open",   breed:"Braford" },
+  { id:"N002",  tag:"N002",  type:"heifer", name:"", birthYear:2025, status:"open",   breed:"Braford" },
+  { id:"N004",  tag:"N004",  type:"heifer", name:"", birthYear:2025, status:"open",   breed:"Braford" },
+  { id:"30L11", tag:"30L11", type:"bull",   name:"Capo", birthYear:2023, status:"active", breed:"Brangus" },
+];
+
+const DEFAULT_PASTURES = [
+  { id:"P5",  name:"Front 5-Acre",  acres:5,  currentHead:0, moveDate:"", notes:"" },
+  { id:"P14", name:"Front 14-Acre", acres:14, currentHead:0, moveDate:"", notes:"" },
+];
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REACT APP
+// ─────────────────────────────────────────────────────────────────────────────
+const { useState, useEffect, useCallback } = React;
+
+const sexIcon  = s => s === "heifer" ? "♀" : "♂";
+const sexColor = s => s === "heifer" ? "#e8a0bf" : "#7eb8d4";
+
+function useLS(key, def) {
+  const [v, setV] = useState(() => {
+    try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : def; }
+    catch { return def; }
+  });
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }, [key, v]);
+  return [v, setV];
+}
+
+function ageInDays(d) {
+  if (!d) return null;
+  return Math.floor((Date.now() - new Date(d)) / 86400000);
+}
+function weanDate(d) {
+  if (!d) return "—";
+  const dt = new Date(d); dt.setDate(dt.getDate() + 150);
+  return dt.toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" });
+}
+
+// ── Styles ──────────────────────────────────────────────────────────────────
+const C = {
+  app:      { fontFamily:"Georgia,serif", background:"#1a1208", minHeight:"100vh", maxWidth:430, margin:"0 auto", display:"flex", flexDirection:"column", color:"#f0e6cc", position:"relative" },
+  hdr:      { padding:"env(safe-area-inset-top,20px) 20px 12px", paddingTop:"max(env(safe-area-inset-top),20px)", background:"linear-gradient(180deg,#0d0a04,#1a1208)", borderBottom:"1px solid #3d2f10", flexShrink:0 },
+  hTitle:   { fontSize:22, fontWeight:"bold", color:"#d4a843", letterSpacing:1 },
+  hSub:     { fontSize:11, color:"#7a6040", marginTop:2, letterSpacing:2, textTransform:"uppercase" },
+  body:     { flex:1, overflowY:"auto", padding:"16px 16px 90px", WebkitOverflowScrolling:"touch" },
+  nav:      { position:"fixed", bottom:0, left:"50%", transform:"translateX(-50%)", width:"100%", maxWidth:430, background:"#0d0a04", borderTop:"1px solid #3d2f10", display:"flex", paddingBottom:"env(safe-area-inset-bottom,0px)", zIndex:50 },
+  nb:    a => ({ flex:1, background:"none", border:"none", color:a?"#d4a843":"#5a4a28", fontSize:10, fontFamily:"Georgia,serif", letterSpacing:1, textTransform:"uppercase", cursor:"pointer", padding:"8px 0 6px", display:"flex", flexDirection:"column", alignItems:"center", gap:3 }),
+  ni:       { fontSize:18 },
+  grid:     { display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:16 },
+  card:  c => ({ background:"#211808", border:`1px solid ${c}55`, borderRadius:12, padding:"14px 16px" }),
+  cNum:  c => ({ fontSize:34, fontWeight:"bold", color:c, lineHeight:1 }),
+  cLbl:     { fontSize:11, color:"#7a6040", letterSpacing:1.5, textTransform:"uppercase", marginTop:4 },
+  sec:      { fontSize:11, color:"#7a6040", letterSpacing:2, textTransform:"uppercase", marginBottom:10, marginTop:8 },
+  calfRow: s => ({ background:s==="dead"?"#1a100a":"#211808", border:`1px solid ${s==="dead"?"#5a2020":"#3d2f10"}`, borderRadius:10, padding:"12px 14px", marginBottom:8, display:"flex", alignItems:"center", gap:12, cursor:"pointer", opacity:s==="dead"?0.6:1 }),
+  sxBadge: s => ({ width:36, height:36, borderRadius:"50%", background:s==="heifer"?"#3d1a28":"#1a2d3d", display:"flex", alignItems:"center", justifyContent:"center", fontSize:18, color:sexColor(s), flexShrink:0 }),
+  tagTx:    { fontSize:15, fontWeight:"bold", color:"#d4a843" },
+  subTx:    { fontSize:12, color:"#7a6040", marginTop:2 },
+  noteTx:   { fontSize:11, color:"#5a4a28", marginTop:2 },
+  dBadge:   { marginLeft:"auto", fontSize:10, color:"#c04040", border:"1px solid #c04040", borderRadius:4, padding:"2px 6px", letterSpacing:1, flexShrink:0 },
+  oBadge:   { marginLeft:"auto", fontSize:10, color:"#a08050", border:"1px solid #a08050", borderRadius:4, padding:"2px 6px", letterSpacing:1, flexShrink:0 },
+  cowRow:   { background:"#211808", border:"1px solid #3d2f10", borderRadius:10, padding:"12px 14px", marginBottom:8, display:"flex", alignItems:"center", gap:12, cursor:"pointer" },
+  tBadge:   { width:36, height:36, borderRadius:"50%", background:"#2d1a08", display:"flex", alignItems:"center", justifyContent:"center", fontSize:20, flexShrink:0 },
+  pill:     { background:"#2a1e08", borderRadius:20, padding:"4px 12px", fontSize:11, color:"#d4a843", display:"inline-block", letterSpacing:1 },
+  srch:     { background:"#150f04", border:"1px solid #3d2f10", borderRadius:8, padding:"10px 14px", color:"#f0e6cc", fontSize:14, fontFamily:"Georgia,serif", width:"100%", marginBottom:10, outline:"none" },
+  frow:     { display:"flex", gap:6, marginBottom:14, flexWrap:"wrap" },
+  fb:    a => ({ padding:"5px 12px", borderRadius:20, border:`1px solid ${a?"#d4a843":"#3d2f10"}`, background:a?"#3d2f10":"transparent", color:a?"#d4a843":"#7a6040", fontSize:11, fontFamily:"Georgia,serif", cursor:"pointer" }),
+  fg:       { marginBottom:14 },
+  lbl:      { fontSize:11, color:"#7a6040", letterSpacing:1.5, textTransform:"uppercase", display:"block", marginBottom:5 },
+  inp:      { background:"#150f04", border:"1px solid #3d2f10", borderRadius:8, padding:"10px 14px", color:"#f0e6cc", fontSize:16, fontFamily:"Georgia,serif", width:"100%", outline:"none" },
+  sel:      { background:"#150f04", border:"1px solid #3d2f10", borderRadius:8, padding:"10px 14px", color:"#f0e6cc", fontSize:16, fontFamily:"Georgia,serif", width:"100%", outline:"none" },
+  addBtn:   { background:"#d4a843", border:"none", borderRadius:10, padding:14, color:"#0d0a04", fontSize:15, fontFamily:"Georgia,serif", fontWeight:"bold", width:"100%", cursor:"pointer", letterSpacing:1, marginTop:6 },
+  danBtn:   { background:"#5a1a1a", border:"1px solid #c04040", borderRadius:10, padding:12, color:"#f0a0a0", fontSize:13, fontFamily:"Georgia,serif", width:"100%", cursor:"pointer", letterSpacing:1, marginTop:8 },
+  expBtn:   { background:"#1a2d1a", border:"1px solid #4a8a4a", borderRadius:10, padding:12, color:"#90d490", fontSize:13, fontFamily:"Georgia,serif", width:"100%", cursor:"pointer", letterSpacing:1, marginTop:8 },
+  drBtn:    { background:"#1a1a3a", border:"1px solid #4a4a8a", borderRadius:10, padding:12, color:"#9090d4", fontSize:13, fontFamily:"Georgia,serif", width:"100%", cursor:"pointer", letterSpacing:1, marginTop:8 },
+  modal:    { position:"fixed", inset:0, background:"rgba(0,0,0,0.85)", display:"flex", alignItems:"flex-end", zIndex:100 },
+  mbox:     { background:"#1a1208", borderTop:"1px solid #3d2f10", borderRadius:"18px 18px 0 0", padding:"24px 20px", paddingBottom:"max(env(safe-area-inset-bottom),24px)", width:"100%", maxWidth:430, margin:"0 auto", maxHeight:"88vh", overflowY:"auto" },
+  mTag:     { fontSize:24, fontWeight:"bold", color:"#d4a843", marginBottom:4 },
+  mRow:     { display:"flex", justifyContent:"space-between", borderBottom:"1px solid #2a1e08", padding:"10px 0", gap:12 },
+  mKey:     { fontSize:12, color:"#7a6040", letterSpacing:1, flexShrink:0 },
+  mVal:     { fontSize:13, color:"#f0e6cc", textAlign:"right" },
+  closeBtn: { background:"#2a1e08", border:"none", borderRadius:8, padding:10, color:"#d4a843", fontSize:13, fontFamily:"Georgia,serif", width:"100%", cursor:"pointer", marginTop:10, letterSpacing:1 },
+  rBtns:    { display:"flex", gap:8, marginTop:12 },
+  hBtn:  c => ({ flex:1, background:"#2a1e08", border:`1px solid ${c}`, borderRadius:8, padding:"10px 0", color:c, fontSize:12, fontFamily:"Georgia,serif", cursor:"pointer" }),
+  pBar:     { height:6, background:"#2a1e08", borderRadius:3, overflow:"hidden", marginTop:8 },
+  pFill: (p,c) => ({ height:"100%", width:`${Math.min(100,p)}%`, background:c, borderRadius:3 }),
+  pasCard: a => ({ background:a?"#1a2808":"#211808", border:`1px solid ${a?"#4a8a3055":"#3d2f10"}`, borderRadius:12, padding:16, marginBottom:10, cursor:"pointer" }),
+  stRate:   { background:"#1a2808", border:"1px solid #4a8a3044", borderRadius:8, padding:"10px 14px", marginBottom:14 },
+  divider:  { borderTop:"1px solid #2a1e08", margin:"20px 0 16px" },
+  syncBox:  { background:"#1a1a2a", border:"1px solid #3a3a6a", borderRadius:10, padding:14, marginBottom:14 },
+  syncTx:   { fontSize:12, color:"#8080c0", lineHeight:1.5 },
+};
+
+// ── Small components ─────────────────────────────────────────────────────────
+const Fg = ({label,children}) => React.createElement("div",{style:C.fg}, React.createElement("label",{style:C.lbl},label), children);
+const Inp2 = ({f,s,ss,...r}) => React.createElement("input",{style:C.inp, value:s[f]||"", onChange:e=>ss({...s,[f]:e.target.value}), ...r});
+const Sel2 = ({f,s,ss,opts}) => React.createElement("select",{style:C.sel, value:s[f]||opts[0].v, onChange:e=>ss({...s,[f]:e.target.value})},
+  opts.map(o=>React.createElement("option",{key:o.v,value:o.v},o.l))
+);
+
+// ── Main App ─────────────────────────────────────────────────────────────────
+function App() {
+  const [tab,      setTab]      = useLS("rTab",      "Dashboard");
+  const [calves,   setCalves]   = useLS("rCalves",   DEFAULT_CALVES);
+  const [cattle,   setCattle]   = useLS("rCattle",   DEFAULT_CATTLE);
+  const [pastures, setPastures] = useLS("rPastures", DEFAULT_PASTURES);
+  const [sel,      setSel]      = useState(null);
+  const [editing,  setEditing]  = useState(false);
+  const [ef,       setEf]       = useState({});
+  const [addType,  setAddType]  = useState("calf");
+  const [form,     setForm]     = useState({});
+  const [search,   setSearch]   = useState("");
+  const [fSex,     setFSex]     = useState("all");
+  const [fStat,    setFStat]    = useState("all");
+  const [editPasId,setEditPasId]= useState(null);
+  const [pasForm,  setPasForm]  = useState({});
+  const [syncing,  setSyncing]  = useState(false);
+
+  const today = new Date();
+  const isCalf = sel && sel.sex !== undefined;
+
+  const aliveCalves = calves.filter(c=>c.status==="alive").length;
+  const heifers     = calves.filter(c=>c.sex==="heifer"&&c.status==="alive").length;
+  const bulls       = calves.filter(c=>c.sex==="bull"&&c.status==="alive").length;
+  const losses      = calves.filter(c=>c.status==="dead").length;
+  const activeCows  = cattle.filter(c=>c.type==="cow"&&c.status==="active").length;
+
+  const fCalves = calves.filter(c=>{
+    const q=search.toLowerCase();
+    return (c.tag.toLowerCase().includes(q)||c.dam.toLowerCase().includes(q)||(c.notes||"").toLowerCase().includes(q))
+      &&(fSex==="all"||c.sex===fSex)&&(fStat==="all"||c.status===fStat);
+  });
+  const fCattle = cattle.filter(c=>
+    c.tag.toLowerCase().includes(search.toLowerCase())||(c.name||"").toLowerCase().includes(search.toLowerCase())||(c.breed||"").toLowerCase().includes(search.toLowerCase())
+  );
+
+  const breedStart=new Date("2026-03-17"), breedEnd=new Date("2026-06-15");
+  const totalDays=(breedEnd-breedStart)/86400000;
+  const elapsed=Math.max(0,Math.min(totalDays,(today-breedStart)/86400000));
+  const breedPct=Math.round((elapsed/totalDays)*100);
+
+  function goTab(t){setTab(t);setSearch("");setFSex("all");setFStat("all");}
+
+  // Add
+  function handleAdd(){
+    if(addType==="calf"){
+      const tag=(form.tag||"").trim()||`P${String(calves.length+1).padStart(3,"0")}`;
+      setCalves(p=>[...p,{id:tag,tag,sex:form.sex||"heifer",dam:form.dam||"",birthDate:form.birthDate||today.toISOString().slice(0,10),status:"alive",notes:form.notes||""}]);
+      showToast(`Calf ${tag} recorded ✓`);
+    } else if(addType==="cattle"){
+      const tag=(form.tag||"").trim()||`X${Date.now()}`;
+      setCattle(p=>[...p,{id:tag,tag,type:form.type||"cow",name:form.name||"",birthYear:Number(form.birthYear)||2024,status:"active",breed:form.breed||"Braford"}]);
+      showToast(`${tag} added to herd ✓`);
+    } else {
+      const id=`PAS${Date.now()}`;
+      setPastures(p=>[...p,{id,name:form.name||"New Pasture",acres:Number(form.acres)||0,currentHead:0,moveDate:"",notes:form.notes||""}]);
+      showToast("Pasture added ✓");
+    }
+    setForm({}); setTab("Dashboard");
+  }
+
+  // Edit / Delete
+  function openEdit(item){setEf({...item});setEditing(true);}
+  function saveEdit(){
+    if(isCalf) setCalves(p=>p.map(c=>c.id===ef.id?{...ef}:c));
+    else       setCattle(p=>p.map(c=>c.id===ef.id?{...ef,birthYear:Number(ef.birthYear)}:c));
+    setSel({...ef}); setEditing(false); showToast("Saved ✓");
+  }
+  function deleteItem(){
+    if(isCalf) setCalves(p=>p.filter(c=>c.id!==sel.id));
+    else       setCattle(p=>p.filter(c=>c.id!==sel.id));
+    setSel(null); setEditing(false); showToast("Deleted");
+  }
+
+  // Pasture
+  function openPasEdit(p){setEditPasId(p.id);setPasForm({...p});}
+  function savePasture(){
+    setPastures(p=>p.map(x=>x.id===pasForm.id?{...pasForm,acres:Number(pasForm.acres),currentHead:Number(pasForm.currentHead)}:x));
+    setEditPasId(null); showToast("Pasture saved ✓");
+  }
+
+  // Export
+  const exportCalves   = ()=>{ downloadCSV(toCSV(calves,  ["tag","sex","dam","birthDate","status","notes"]),"calves_2026.csv");   showToast("Calves CSV downloaded"); };
+  const exportCattle   = ()=>{ downloadCSV(toCSV(cattle,  ["tag","type","name","breed","birthYear","status"]),"cattle.csv");      showToast("Cattle CSV downloaded"); };
+  const exportPastures = ()=>{ downloadCSV(toCSV(pastures,["name","acres","currentHead","moveDate","notes"]),"pastures.csv");    showToast("Pastures CSV downloaded"); };
+
+  // Google Drive backup (downloads a JSON file the user can store in Drive)
+  function backupToDrive(){
+    const data = { exportedAt: new Date().toISOString(), calves, cattle, pastures };
+    const blob = new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement("a"); a.href=url; a.download="ranch_backup.json"; a.click();
+    URL.revokeObjectURL(url);
+    showToast("Backup file downloaded — upload to Google Drive ✓", 3500);
+  }
+
+  // Restore from JSON backup
+  function restoreBackup(e){
+    const file=e.target.files[0]; if(!file) return;
+    const reader=new FileReader();
+    reader.onload=ev=>{
+      try{
+        const data=JSON.parse(ev.target.result);
+        if(data.calves)   setCalves(data.calves);
+        if(data.cattle)   setCattle(data.cattle);
+        if(data.pastures) setPastures(data.pastures);
+        showToast("Backup restored ✓", 3000);
+      } catch{ showToast("Error reading backup file"); }
+    };
+    reader.readAsText(file);
+    e.target.value="";
+  }
+
+  function resetAll(){
+    if(!window.confirm("Reset ALL data to defaults? This cannot be undone.")) return;
+    setCalves(DEFAULT_CALVES); setCattle(DEFAULT_CATTLE); setPastures(DEFAULT_PASTURES);
+    showToast("Reset to defaults ✓");
+  }
+
+  // ── render helpers ──
+  const e = React.createElement;
+
+  function CalfCard(c){
+    return e("div",{key:c.id, style:C.calfRow(c.status), onClick:()=>{setSel(c);setEditing(false);}},
+      e("div",{style:C.sxBadge(c.sex)}, sexIcon(c.sex)),
+      e("div",{style:{flex:1}},
+        e("div",{style:C.tagTx}, c.tag),
+        e("div",{style:C.subTx}, `${c.birthDate} · Dam ${c.dam}`),
+        c.notes && e("div",{style:C.noteTx}, c.notes)
+      ),
+      c.status==="dead" && e("div",{style:C.dBadge},"DEAD")
+    );
+  }
+
+  function CowCard(c){
+    const filt = fSex==="all"||c.type===fSex;
+    if(!filt) return null;
+    return e("div",{key:c.id, style:{...C.cowRow, opacity:c.status==="dead"?0.5:1}, onClick:()=>{setSel(c);setEditing(false);}},
+      e("div",{style:C.tBadge}, c.type==="bull"?"🐂":"🐄"),
+      e("div",{style:{flex:1}},
+        e("div",{style:C.tagTx}, c.tag+(c.name?` · ${c.name}`:"")),
+        e("div",{style:C.subTx}, `${c.breed||""} · Born ${c.birthYear} · ${today.getFullYear()-c.birthYear} yrs`),
+        c.notes && e("div",{style:C.noteTx}, c.notes)
+      ),
+      c.status==="dead" && e("div",{style:C.dBadge},"DEAD"),
+      c.status==="open" && e("div",{style:C.oBadge},"OPEN")
+    );
+  }
+
+  // ── Dashboard ──
+  const Dashboard = e("div",null,
+    e("p",{style:C.sec},"2026 Calf Crop"),
+    e("div",{style:C.grid},
+      ...[
+        [calves.length,"#d4a843","Total Born"],
+        [aliveCalves,"#7ec87e","Living"],
+        [heifers,"#e8a0bf","Heifers"],
+        [bulls,"#7eb8d4","Bulls"],
+      ].map(([n,c,l])=>e("div",{key:l,style:C.card(c)}, e("div",{style:C.cNum(c)},n), e("div",{style:C.cLbl},l)))
+    ),
+    e("div",{style:{display:"flex",gap:8,marginBottom:20}},
+      e("div",{style:{...C.card("#c04040"),flex:1,padding:"10px 14px"}}, e("div",{style:{fontSize:22,fontWeight:"bold",color:"#c04040"}},losses), e("div",{style:C.cLbl},"Loss")),
+      e("div",{style:{...C.card("#a08050"),flex:1,padding:"10px 14px"}}, e("div",{style:{fontSize:22,fontWeight:"bold",color:"#a08050"}},1), e("div",{style:C.cLbl},"Open")),
+      e("div",{style:{...C.card("#7a6040"),flex:1,padding:"10px 14px"}}, e("div",{style:{fontSize:22,fontWeight:"bold",color:"#c8a060"}},activeCows), e("div",{style:C.cLbl},"Cows"))
+    ),
+    e("p",{style:C.sec},"Breeding Season"),
+    e("div",{style:{...C.card("#d4a843"),marginBottom:20}},
+      e("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center"}},
+        e("span",{style:{fontSize:13}},"Mar 17 – Jun 15, 2026"),
+        e("span",{style:C.pill},`${breedPct}% complete`)
+      ),
+      e("div",{style:C.pBar}, e("div",{style:C.pFill(breedPct,"#d4a843")})),
+      e("div",{style:{marginTop:8,fontSize:12,color:"#7a6040"}}, `Bull: Capo (30L11) · ${Math.max(0,Math.round(totalDays-elapsed))} days remaining`)
+    ),
+    e("p",{style:C.sec},"Pastures"),
+    ...pastures.map(p=>e("div",{key:p.id,style:C.pasCard(p.currentHead>0),onClick:()=>openPasEdit(p)},
+      e("div",{style:{display:"flex",justifyContent:"space-between"}},
+        e("span",{style:{fontSize:15,fontWeight:"bold",color:"#d4a843"}},`🌿 ${p.name}`),
+        e("span",{style:{...C.pill,fontSize:10}},`${p.acres} ac`)
+      ),
+      e("div",{style:{fontSize:12,color:"#7a6040",marginTop:5}}, p.currentHead>0?`${p.currentHead} head · ${(p.currentHead/p.acres).toFixed(2)} head/acre`:"Empty — no cattle assigned"),
+      p.moveDate && e("div",{style:{fontSize:12,color:"#a08050",marginTop:3}},`Move planned: ${p.moveDate}`),
+      p.notes    && e("div",{style:{fontSize:12,color:"#7a6040",marginTop:3,fontStyle:"italic"}},p.notes)
+    )),
+    e("p",{style:C.sec},"Recent Calves"),
+    ...[...calves].sort((a,b)=>b.birthDate.localeCompare(a.birthDate)).slice(0,5).map(CalfCard)
+  );
+
+  // ── Calves tab ──
+  const CalvesTab = e("div",null,
+    e("input",{style:C.srch, placeholder:"Search tag, dam, markings…", value:search, onChange:ev=>setSearch(ev.target.value)}),
+    e("div",{style:C.frow},
+      ...["all","heifer","bull"].map(f=>e("button",{key:f,style:C.fb(fSex===f),onClick:()=>setFSex(f)}, f==="all"?"All":f==="heifer"?"♀ Heifers":"♂ Bulls")),
+      e("button",{style:C.fb(fStat==="dead"),onClick:()=>setFStat(fStat==="dead"?"all":"dead")},"Losses")
+    ),
+    e("p",{style:C.sec},`${fCalves.length} calves`),
+    ...[...fCalves].sort((a,b)=>a.birthDate.localeCompare(b.birthDate)).map(CalfCard),
+    e("button",{style:C.expBtn,onClick:exportCalves},"⬇ Export Calves CSV")
+  );
+
+  // ── Cattle tab ──
+  const CattleTab = e("div",null,
+    e("input",{style:C.srch, placeholder:"Search tag, name, breed…", value:search, onChange:ev=>setSearch(ev.target.value)}),
+    e("div",{style:C.frow},
+      ...["all","cow","bull","heifer"].map(f=>e("button",{key:f,style:C.fb(fSex===f),onClick:()=>setFSex(f)}, f==="all"?"All":f.charAt(0).toUpperCase()+f.slice(1)+"s"))
+    ),
+    e("p",{style:C.sec},`${fCattle.filter(c=>fSex==="all"||c.type===fSex).length} head`),
+    ...fCattle.map(CowCard).filter(Boolean),
+    e("button",{style:C.expBtn,onClick:exportCattle},"⬇ Export Cattle CSV")
+  );
+
+  // ── Add tab ──
+  const cowDams = cattle.filter(c=>c.type==="cow"||c.type==="heifer");
+  const AddTab = e("div",null,
+    e("div",{style:C.frow},
+      ...["calf","cattle","pasture"].map(t=>e("button",{key:t,style:C.fb(addType===t),onClick:()=>setAddType(t)},
+        t==="calf"?"Add Calf":t==="cattle"?"Add Cattle":"Add Pasture"))
+    ),
+    addType==="calf" && e("div",null,
+      e("p",{style:C.sec},"New Calf Record"),
+      e(Fg,{label:"Tag #"},   e(Inp2,{f:"tag",s:form,ss:setForm,placeholder:"e.g. P019"})),
+      e(Fg,{label:"Sex"},     e(Sel2,{f:"sex",s:form,ss:setForm,opts:[{v:"heifer",l:"Heifer"},{v:"bull",l:"Bull"}]})),
+      e(Fg,{label:"Dam"},
+        e("select",{style:C.sel,value:form.dam||"",onChange:ev=>setForm({...form,dam:ev.target.value})},
+          e("option",{value:""},"Select dam…"),
+          ...cowDams.map(c=>e("option",{key:c.id,value:c.tag},c.tag+(c.name?` – ${c.name}`:"")))
+        )
+      ),
+      e(Fg,{label:"Birth Date"}, e(Inp2,{f:"birthDate",s:form,ss:setForm,type:"date"})),
+      e(Fg,{label:"Markings / Notes"}, e(Inp2,{f:"notes",s:form,ss:setForm,placeholder:"Color, markings…"})),
+      e("button",{style:C.addBtn,onClick:handleAdd},"Record Calf")
+    ),
+    addType==="cattle" && e("div",null,
+      e("p",{style:C.sec},"Add Cattle"),
+      e(Fg,{label:"Ear Tag"},        e(Inp2,{f:"tag",s:form,ss:setForm,placeholder:"e.g. 4201M"})),
+      e(Fg,{label:"Name (optional)"},e(Inp2,{f:"name",s:form,ss:setForm,placeholder:"Name…"})),
+      e(Fg,{label:"Type"},           e(Sel2,{f:"type",s:form,ss:setForm,opts:[{v:"cow",l:"Cow"},{v:"bull",l:"Bull"},{v:"heifer",l:"Heifer"},{v:"steer",l:"Steer"}]})),
+      e(Fg,{label:"Breed"},          e(Inp2,{f:"breed",s:form,ss:setForm,placeholder:"e.g. Braford"})),
+      e(Fg,{label:"Birth Year"},     e(Inp2,{f:"birthYear",s:form,ss:setForm,type:"number",placeholder:"2024"})),
+      e("button",{style:C.addBtn,onClick:handleAdd},"Add to Herd")
+    ),
+    addType==="pasture" && e("div",null,
+      e("p",{style:C.sec},"Add Pasture"),
+      e(Fg,{label:"Pasture Name"}, e(Inp2,{f:"name",s:form,ss:setForm,placeholder:"e.g. Back 10-Acre"})),
+      e(Fg,{label:"Acres"},        e(Inp2,{f:"acres",s:form,ss:setForm,type:"number",placeholder:"10"})),
+      e(Fg,{label:"Notes"},        e(Inp2,{f:"notes",s:form,ss:setForm,placeholder:"Forage notes…"})),
+      e("button",{style:C.addBtn,onClick:handleAdd},"Add Pasture")
+    ),
+    e("div",{style:C.divider}),
+    e("p",{style:C.sec},"Backup & Export"),
+    e("div",{style:C.syncBox},
+      e("div",{style:C.syncTx},"💾 Download a JSON backup, then upload it to your Google Drive folder to keep a cloud copy. Restore it anytime using the button below.")
+    ),
+    e("button",{style:C.drBtn,onClick:backupToDrive},"☁ Download Backup (for Google Drive)"),
+    e("label",{style:{...C.drBtn,display:"block",textAlign:"center",marginTop:8,cursor:"pointer"}},
+      "↩ Restore from Backup",
+      e("input",{type:"file",accept:".json",style:{display:"none"},onChange:restoreBackup})
+    ),
+    e("button",{style:C.expBtn,onClick:exportCalves},"⬇ Export Calves CSV"),
+    e("button",{style:C.expBtn,onClick:exportCattle},"⬇ Export Cattle CSV"),
+    e("button",{style:C.expBtn,onClick:exportPastures},"⬇ Export Pastures CSV"),
+    e("button",{style:C.danBtn,onClick:resetAll},"↺ Reset All to Defaults")
+  );
+
+  // ── Calf/Cattle Modal ──
+  const detailRows = sel ? (isCalf
+    ? [["Birth Date",sel.birthDate],["Age",ageInDays(sel.birthDate)!=null?`${ageInDays(sel.birthDate)} days`:"—"],["Wean Date",weanDate(sel.birthDate)],["Dam",sel.dam],["Sire","Capo (30L11)"],["Markings",sel.notes||"—"]]
+    : [["Ear Tag",sel.tag],["Breed",sel.breed||"—"],["Type",sel.type],["Born",sel.birthYear],["Age",`${today.getFullYear()-sel.birthYear} yrs`],["Status",sel.status],["Notes",sel.notes||"—"]]
+  ) : [];
+
+  const Modal = sel && e("div",{style:C.modal,onClick:()=>{setSel(null);setEditing(false);}},
+    e("div",{style:C.mbox,onClick:ev=>ev.stopPropagation()},
+      !editing ? e("div",null,
+        e("div",{style:{display:"flex",alignItems:"center",gap:12,marginBottom:16}},
+          isCalf ? e("div",{style:C.sxBadge(sel.sex)},sexIcon(sel.sex))
+                 : e("div",{style:{...C.tBadge,width:40,height:40,borderRadius:"50%"}},sel.type==="bull"?"🐂":"🐄"),
+          e("div",null,
+            e("div",{style:C.mTag},sel.tag+(sel.name?` · ${sel.name}`:"")),
+            e("div",{style:{fontSize:12,color:"#7a6040",letterSpacing:1}},
+              isCalf?`${sel.sex.toUpperCase()} · ${sel.status.toUpperCase()}`:`${sel.type.toUpperCase()} · ${sel.status.toUpperCase()}`
+            )
+          )
+        ),
+        ...detailRows.map(([k,v])=>e("div",{key:k,style:C.mRow}, e("span",{style:C.mKey},k), e("span",{style:C.mVal},v))),
+        e("div",{style:C.rBtns},
+          e("button",{style:C.hBtn("#d4a843"),onClick:()=>openEdit(sel)},"✎ Edit"),
+          e("button",{style:C.hBtn("#f0e6cc"),onClick:()=>{setSel(null);setEditing(false);}},"Close")
+        )
+      ) : e("div",null,
+        e("p",{style:{...C.sec,marginBottom:16}},`Edit ${isCalf?"Calf":"Cattle"} · ${ef.tag}`),
+        isCalf ? e("div",null,
+          e(Fg,{label:"Tag"},           e(Inp2,{f:"tag",s:ef,ss:setEf})),
+          e(Fg,{label:"Sex"},           e(Sel2,{f:"sex",s:ef,ss:setEf,opts:[{v:"heifer",l:"Heifer"},{v:"bull",l:"Bull"}]})),
+          e(Fg,{label:"Dam"},
+            e("select",{style:C.sel,value:ef.dam||"",onChange:ev=>setEf({...ef,dam:ev.target.value})},
+              ...cowDams.map(c=>e("option",{key:c.id,value:c.tag},c.tag+(c.name?` – ${c.name}`:"")))
+            )
+          ),
+          e(Fg,{label:"Birth Date"},    e(Inp2,{f:"birthDate",s:ef,ss:setEf,type:"date"})),
+          e(Fg,{label:"Status"},        e(Sel2,{f:"status",s:ef,ss:setEf,opts:[{v:"alive",l:"Alive"},{v:"dead",l:"Dead"}]})),
+          e(Fg,{label:"Markings/Notes"},e(Inp2,{f:"notes",s:ef,ss:setEf}))
+        ) : e("div",null,
+          e(Fg,{label:"Ear Tag"},  e(Inp2,{f:"tag",s:ef,ss:setEf})),
+          e(Fg,{label:"Name"},     e(Inp2,{f:"name",s:ef,ss:setEf})),
+          e(Fg,{label:"Type"},     e(Sel2,{f:"type",s:ef,ss:setEf,opts:[{v:"cow",l:"Cow"},{v:"bull",l:"Bull"},{v:"heifer",l:"Heifer"},{v:"steer",l:"Steer"}]})),
+          e(Fg,{label:"Breed"},    e(Inp2,{f:"breed",s:ef,ss:setEf})),
+          e(Fg,{label:"Birth Year"},e(Inp2,{f:"birthYear",s:ef,ss:setEf,type:"number"})),
+          e(Fg,{label:"Status"},   e(Sel2,{f:"status",s:ef,ss:setEf,opts:[{v:"active",l:"Active"},{v:"open",l:"Open"},{v:"sold",l:"Sold"},{v:"dead",l:"Dead"}]})),
+          e(Fg,{label:"Notes"},    e(Inp2,{f:"notes",s:ef,ss:setEf}))
+        ),
+        e("button",{style:C.addBtn,onClick:saveEdit},"Save Changes"),
+        e("button",{style:C.danBtn,onClick:deleteItem},"🗑 Delete Record"),
+        e("button",{style:C.closeBtn,onClick:()=>setEditing(false)},"Cancel")
+      )
+    )
+  );
+
+  // ── Pasture Modal ──
+  const PasModal = editPasId && e("div",{style:C.modal,onClick:()=>setEditPasId(null)},
+    e("div",{style:C.mbox,onClick:ev=>ev.stopPropagation()},
+      e("p",{style:{...C.mTag,fontSize:20,marginBottom:16}},"🌿 Edit Pasture"),
+      e(Fg,{label:"Pasture Name"},   e(Inp2,{f:"name",s:pasForm,ss:setPasForm})),
+      e(Fg,{label:"Acres"},          e(Inp2,{f:"acres",s:pasForm,ss:setPasForm,type:"number"})),
+      e(Fg,{label:"Head Count"},     e(Inp2,{f:"currentHead",s:pasForm,ss:setPasForm,type:"number"})),
+      e(Fg,{label:"Move Date"},      e(Inp2,{f:"moveDate",s:pasForm,ss:setPasForm,type:"date"})),
+      e(Fg,{label:"Notes"},          e(Inp2,{f:"notes",s:pasForm,ss:setPasForm,placeholder:"Forage condition, grass height…"})),
+      Number(pasForm.currentHead)>0&&Number(pasForm.acres)>0 && e("div",{style:C.stRate},
+        e("div",{style:{fontSize:11,color:"#7a6040",letterSpacing:1}},"STOCKING RATE"),
+        e("div",{style:{fontSize:20,color:"#90d490",fontWeight:"bold",marginTop:2}},
+          `${(Number(pasForm.currentHead)/Number(pasForm.acres)).toFixed(2)} head/acre`)
+      ),
+      e("button",{style:C.addBtn,onClick:savePasture},"Save Pasture"),
+      e("button",{style:C.closeBtn,onClick:()=>setEditPasId(null)},"Cancel")
+    )
+  );
+
+  return e("div",{style:C.app},
+    // Header
+    e("div",{style:C.hdr},
+      e("div",{style:C.hTitle},"🐄 Ranch Manager"),
+      e("div",{style:C.hSub},"2026 Season · Capo (30L11) in Service")
+    ),
+    // Content
+    e("div",{style:C.body},
+      tab==="Dashboard" && Dashboard,
+      tab==="Calves"    && CalvesTab,
+      tab==="Cattle"    && CattleTab,
+      tab==="Add"       && AddTab
+    ),
+    // Nav
+    e("nav",{style:C.nav},
+      ...[{name:"Dashboard",icon:"⌂"},{name:"Calves",icon:"🐮"},{name:"Cattle",icon:"🐄"},{name:"Add",icon:"＋"}].map(t=>
+        e("button",{key:t.name,style:C.nb(tab===t.name),onClick:()=>goTab(t.name)},
+          e("span",{style:C.ni},t.icon), t.name)
+      )
+    ),
+    Modal,
+    PasModal
+  );
+}
+
+// ── Boot ────────────────────────────────────────────────────────────────────
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(React.createElement(App));
+
+// ── Service Worker ──────────────────────────────────────────────────────────
+if("serviceWorker" in navigator){
+  window.addEventListener("load", () =>
+    navigator.serviceWorker.register("sw.js").catch(()=>{})
+  );
+}
+</script>
+</body>
+</html>
